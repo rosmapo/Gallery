@@ -70,6 +70,7 @@ class SettingsActivity : SimpleActivity() {
         setupMaxBrightness()
         setupUltraHdrRendering()
         setupCropThumbnails()
+        setupJustifiedLayout()
         setupAnimateGifs()
         setupDarkBackground()
         setupScrollHorizontally()
@@ -348,6 +349,14 @@ class SettingsActivity : SimpleActivity() {
         binding.settingsCropThumbnailsHolder.setOnClickListener {
             binding.settingsCropThumbnails.toggle()
             config.cropThumbnails = binding.settingsCropThumbnails.isChecked
+        }
+    }
+
+    private fun setupJustifiedLayout() {
+        binding.settingsJustifiedLayout.isChecked = config.justifiedLayout
+        binding.settingsJustifiedLayoutHolder.setOnClickListener {
+            binding.settingsJustifiedLayout.toggle()
+            config.justifiedLayout = binding.settingsJustifiedLayout.isChecked
         }
     }
 
@@ -986,6 +995,8 @@ class SettingsActivity : SimpleActivity() {
                 put(FOLDER_MEDIA_COUNT, config.showFolderMediaCount)
                 put(LIMIT_FOLDER_TITLE, config.limitFolderTitle)
                 put(THUMBNAIL_SPACING, config.thumbnailSpacing)
+                put(JUSTIFIED_LAYOUT, config.justifiedLayout)
+                put(JUSTIFIED_ROW_HEIGHT, config.justifiedRowHeight)
                 put(FILE_ROUNDED_CORNERS, config.fileRoundedCorners)
                 put(SEARCH_ALL_FILES_BY_DEFAULT, config.searchAllFilesByDefault)
             }
@@ -1131,6 +1142,8 @@ class SettingsActivity : SimpleActivity() {
                 FOLDER_MEDIA_COUNT -> config.showFolderMediaCount = value.toInt()
                 LIMIT_FOLDER_TITLE -> config.limitFolderTitle = value.toBoolean()
                 THUMBNAIL_SPACING -> config.thumbnailSpacing = value.toInt()
+                JUSTIFIED_LAYOUT -> config.justifiedLayout = value.toBoolean()
+                JUSTIFIED_ROW_HEIGHT -> config.justifiedRowHeight = value.toInt()
                 FILE_ROUNDED_CORNERS -> config.fileRoundedCorners = value.toBoolean()
                 SEARCH_ALL_FILES_BY_DEFAULT -> config.searchAllFilesByDefault = value.toBoolean()
                 ALBUM_COVERS -> {

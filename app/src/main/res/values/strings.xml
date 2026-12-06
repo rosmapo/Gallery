@@ -178,6 +178,8 @@
     <string name="max_brightness">Max brightness when viewing fullscreen media</string>
     <string name="render_ultra_hdr_photos">Show Ultra HDR photos in HDR</string>
     <string name="crop_thumbnails">Crop thumbnails into squares</string>
+    <string name="justified_layout">Justified layout (rows of equal height)</string>
+    <string name="row_height">Row height</string>
     <string name="show_thumbnail_video_duration">Show video durations</string>
     <string name="screen_rotation_by">Rotate fullscreen media by</string>
     <string name="screen_rotation_system_setting">System setting</string>

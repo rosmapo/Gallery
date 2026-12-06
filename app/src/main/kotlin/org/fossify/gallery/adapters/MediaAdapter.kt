@@ -82,6 +82,7 @@ import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_NONE
+import org.fossify.gallery.helpers.JustifiedRowsCalculator
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_SMALL
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_FAVORITES
@@ -92,6 +93,7 @@ import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
+import org.fossify.gallery.views.ThumbnailImageView
 
 class MediaAdapter(
     activity: BaseSimpleActivity,
@@ -105,6 +107,7 @@ class MediaAdapter(
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
 
+    private val THUMBNAIL_SIZE_STEP = 64
     private val ITEM_SECTION = 0
     private val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
     private val ITEM_MEDIUM_PHOTO = 2
@@ -121,6 +124,9 @@ class MediaAdapter(
     private var cropThumbnails = config.cropThumbnails
     private var displayFilenames = config.displayFileNames
     private var showFileTypes = config.showThumbnailFileTypes
+    private var justifiedLayout: JustifiedRowsCalculator.Result? = null
+    private var justifiedWidthPx = 0
+    private var justifiedSpacingPx = 0
 
     var sorting = config.getFolderSorting(if (config.showAll) SHOW_ALL else path)
     var dateFormat = config.dateFormat
@@ -158,7 +164,7 @@ class MediaAdapter(
         val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
         holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
             if (tmbItem is Medium) {
-                setupThumbnail(itemView, tmbItem)
+                setupThumbnail(itemView, tmbItem, position)
             } else {
                 setupSection(itemView, tmbItem as ThumbnailSection)
             }
@@ -259,6 +265,50 @@ class MediaAdapter(
     }
 
     fun isASectionTitle(position: Int) = media.getOrNull(position) is ThumbnailSection
+
+    /**
+     * Span size of an item when the grid uses [JustifiedRowsCalculator.SPAN_COUNT] spans. Until the justified layout
+     * is calculated the items are shown as a regular grid with [fallbackColumns] columns.
+     */
+    fun getJustifiedSpanSize(position: Int, fallbackColumns: Int): Int {
+        if (isASectionTitle(position)) {
+            return JustifiedRowsCalculator.SPAN_COUNT
+        }
+
+        return justifiedLayout?.spanSizes?.getOrNull(position)
+            ?: (JustifiedRowsCalculator.SPAN_COUNT / fallbackColumns.coerceAtLeast(1))
+    }
+
+    /**
+     * Size the thumbnail is going to have, rounded up to a multiple of [THUMBNAIL_SIZE_STEP] so that small layout changes
+     * while media sizes are still loading do not force the thumbnails to be decoded again.
+     */
+    private fun getJustifiedThumbnailSize(position: Int, heightPx: Int): Pair<Int, Int>? {
+        val span = justifiedLayout?.spanSizes?.getOrNull(position)
+        if (span == null || heightPx <= 0 || justifiedWidthPx <= 0) {
+            return null
+        }
+
+        val width = (span.toLong() * justifiedWidthPx / JustifiedRowsCalculator.SPAN_COUNT).toInt() - justifiedSpacingPx
+        fun roundUp(value: Int) = (value + THUMBNAIL_SIZE_STEP - 1) / THUMBNAIL_SIZE_STEP * THUMBNAIL_SIZE_STEP
+        return roundUp(width.coerceAtLeast(1)) to roundUp(heightPx)
+    }
+
+    fun setJustifiedLayout(layout: JustifiedRowsCalculator.Result?, widthPx: Int = 0, spacingPx: Int = 0) {
+        justifiedWidthPx = widthPx
+        justifiedSpacingPx = spacingPx
+        val current = justifiedLayout
+        val isSame = if (current == null || layout == null) {
+            current == null && layout == null
+        } else {
+            current.spanSizes.contentEquals(layout.spanSizes) && current.heights.contentEquals(layout.heights)
+        }
+
+        if (!isSame) {
+            justifiedLayout = layout
+            notifyDataSetChanged()
+        }
+    }
 
     private fun checkHideBtnVisibility(menu: Menu, selectedItems: ArrayList<Medium>) {
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
@@ -655,7 +705,7 @@ class MediaAdapter(
         notifyDataSetChanged()
     }
 
-    private fun setupThumbnail(view: View, medium: Medium) {
+    private fun setupThumbnail(view: View, medium: Medium, position: Int) {
         val isSelected = selectedKeys.contains(medium.path.hashCode())
         bindItem(view, medium).apply {
             val padding = if (config.thumbnailSpacing <= 1) {
@@ -665,6 +715,12 @@ class MediaAdapter(
             }
 
             mediaItemHolder.setPadding(padding, padding, padding, padding)
+            val justifiedHeight = justifiedLayout?.heights?.getOrNull(position) ?: 0
+            (mediumThumbnail as? ThumbnailImageView)?.fixedHeight = justifiedHeight
+            val justifiedSize = getJustifiedThumbnailSize(position, justifiedHeight)
+            if (justifiedSize != null) {
+                mediumThumbnail.scaleType = ImageView.ScaleType.CENTER_CROP
+            }
 
             favorite.beVisibleIf(medium.isFavorite && config.markFavoriteItems)
 
@@ -744,7 +800,8 @@ class MediaAdapter(
                 target = mediumThumbnail,
                 horizontalScroll = scrollHorizontally,
                 animateGifs = animateGifs,
-                cropThumbnails = cropThumbnails,
+                cropThumbnails = cropThumbnails || justifiedLayout != null,
+                overrideSize = justifiedSize,
                 roundCorners = roundedCorners,
                 signature = medium.getKey(),
                 skipMemoryCacheAtPaths = rotatedImagePaths,

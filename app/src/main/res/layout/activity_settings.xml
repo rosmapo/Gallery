@@ -362,6 +362,21 @@
             </RelativeLayout>
 
             <RelativeLayout
+                android:id="@+id/settings_justified_layout_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/settings_justified_layout"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/justified_layout" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/settings_animate_gifs_holder"
                 style="@style/SettingsHolderSwitchStyle"
                 android:layout_width="match_parent"

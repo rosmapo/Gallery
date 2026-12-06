@@ -92,6 +92,11 @@ import org.fossify.gallery.helpers.GET_IMAGE_INTENT
 import org.fossify.gallery.helpers.GET_VIDEO_INTENT
 import org.fossify.gallery.helpers.GridSpacingItemDecoration
 import org.fossify.gallery.helpers.IS_IN_RECYCLE_BIN
+import org.fossify.gallery.helpers.JustifiedRowsCalculator
+import org.fossify.gallery.helpers.JustifiedSpacingItemDecoration
+import org.fossify.gallery.helpers.MAX_JUSTIFIED_ROW_HEIGHT_DP
+import org.fossify.gallery.helpers.MIN_JUSTIFIED_ROW_HEIGHT_DP
+import org.fossify.gallery.helpers.MediaDimensionsLoader
 import org.fossify.gallery.helpers.MAX_COLUMN_COUNT
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
@@ -112,6 +117,7 @@ import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
 import java.io.File
 import java.io.IOException
+import kotlin.math.roundToInt
 
 class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override var isSearchBarEnabled = true
@@ -145,11 +151,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mStoredTextColor = 0
     private var mStoredPrimaryColor = 0
     private var mStoredThumbnailSpacing = 0
+    private var mStoredJustifiedLayout = false
+    private var mJustifiedWidth = 0
+    private val mDimensionsLoader by lazy { MediaDimensionsLoader(applicationContext) }
 
     private val binding by viewBinding(ActivityMediaBinding::inflate)
 
     companion object {
         var mMedia = ArrayList<ThumbnailItem>()
+        private const val JUSTIFIED_ZOOM_FACTOR = 1.25f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,6 +174,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         binding.mediaRefreshLayout.setOnRefreshListener { getMedia() }
+        binding.mediaGrid.addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+            val width = right - left - view.paddingLeft - view.paddingRight
+            if (width != mJustifiedWidth) {
+                mJustifiedWidth = width
+                if (isJustifiedLayout()) {
+                    view.post { updateJustifiedLayout() }
+                }
+            }
+        }
         try {
             mPath = intent.getStringExtra(DIRECTORY) ?: ""
         } catch (e: Exception) {
@@ -229,6 +248,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (
             mStoredThumbnailSpacing != config.thumbnailSpacing
             || mStoredRoundedCorners != config.fileRoundedCorners
+            || mStoredJustifiedLayout != config.justifiedLayout
             || mStoredMarkFavoriteItems != config.markFavoriteItems
         ) {
             binding.mediaGrid.adapter = null
@@ -303,6 +323,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
+        mDimensionsLoader.cancel()
     }
 
     override fun onBackPressedCompat(): Boolean {
@@ -427,6 +448,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mStoredMarkFavoriteItems = markFavoriteItems
             mStoredThumbnailSpacing = thumbnailSpacing
             mStoredRoundedCorners = fileRoundedCorners
+            mStoredJustifiedLayout = justifiedLayout
             mShowAll = showAll && mPath != RECYCLE_BIN
         }
     }
@@ -453,6 +475,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                     handleGridSpacing(grouped)
                     getMediaAdapter()?.updateMedia(grouped)
+                    updateJustifiedLayout(loadMissingDimensions = true)
                 }
             } catch (ignored: Exception) {
             }
@@ -526,9 +549,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             setupLayoutManager()
             handleGridSpacing()
+            updateJustifiedLayout(loadMissingDimensions = true)
         } else if (mLastSearchedText.isEmpty()) {
             (currAdapter as MediaAdapter).updateMedia(mMedia)
             handleGridSpacing()
+            updateJustifiedLayout(loadMissingDimensions = true)
         } else {
             searchQueryChanged(mLastSearchedText)
         }
@@ -804,8 +829,22 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             )
         }
 
-        layoutManager.spanCount = config.mediaColumnCnt
         val adapter = getMediaAdapter()
+        if (isJustifiedLayout()) {
+            layoutManager.spanCount = JustifiedRowsCalculator.SPAN_COUNT
+            layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    return getMediaAdapter()?.getJustifiedSpanSize(position, config.mediaColumnCnt)
+                        ?: JustifiedRowsCalculator.SPAN_COUNT
+                }
+            }.apply {
+                isSpanIndexCacheEnabled = true
+                isSpanGroupIndexCacheEnabled = true
+            }
+            return
+        }
+
+        layoutManager.spanCount = config.mediaColumnCnt
         layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int {
                 return if (adapter?.isASectionTitle(position) == true) {
@@ -830,6 +869,21 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun handleGridSpacing(media: ArrayList<ThumbnailItem> = mMedia) {
         val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
+        if (viewType == VIEW_TYPE_GRID && isJustifiedLayout()) {
+            while (binding.mediaGrid.itemDecorationCount > 0) {
+                binding.mediaGrid.removeItemDecorationAt(0)
+            }
+
+            if (config.thumbnailSpacing > 1) {
+                binding.mediaGrid.addItemDecoration(JustifiedSpacingItemDecoration(config.thumbnailSpacing))
+            }
+            return
+        }
+
+        if (binding.mediaGrid.itemDecorationCount > 0 && binding.mediaGrid.getItemDecorationAt(0) !is GridSpacingItemDecoration) {
+            binding.mediaGrid.removeItemDecorationAt(0)
+        }
+
         if (viewType == VIEW_TYPE_GRID) {
             val spanCount = config.mediaColumnCnt
             val spacing = config.thumbnailSpacing
@@ -865,14 +919,20 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             val layoutManager = binding.mediaGrid.layoutManager as MyGridLayoutManager
             mZoomListener = object : MyRecyclerView.MyZoomListener {
                 override fun zoomIn() {
-                    if (layoutManager.spanCount > 1) {
+                    if (isJustifiedLayout()) {
+                        changeJustifiedRowHeight(JUSTIFIED_ZOOM_FACTOR)
+                        getMediaAdapter()?.finishActMode()
+                    } else if (layoutManager.spanCount > 1) {
                         reduceColumnCount()
                         getMediaAdapter()?.finishActMode()
                     }
                 }
 
                 override fun zoomOut() {
-                    if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
+                    if (isJustifiedLayout()) {
+                        changeJustifiedRowHeight(1 / JUSTIFIED_ZOOM_FACTOR)
+                        getMediaAdapter()?.finishActMode()
+                    } else if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
                         increaseColumnCount()
                         getMediaAdapter()?.finishActMode()
                     }
@@ -884,6 +944,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun changeColumnCount() {
+        if (isJustifiedLayout()) {
+            changeRowHeight()
+            return
+        }
+
         val items = ArrayList<RadioItem>()
         for (i in 1..MAX_COLUMN_COUNT) {
             items.add(
@@ -923,6 +988,80 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getMediaAdapter()?.apply {
             notifyItemRangeChanged(0, media.size)
         }
+    }
+
+    private fun isJustifiedLayout(): Boolean {
+        val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
+        return config.justifiedLayout && viewType == VIEW_TYPE_GRID && !config.scrollHorizontally
+    }
+
+    private fun changeRowHeight() {
+        val heights = listOf(80, 100, 120, 160, 200, 260, 320, 400)
+        val items = ArrayList<RadioItem>()
+        heights.forEach { items.add(RadioItem(id = it, title = "$it dp")) }
+        val current = heights.minByOrNull { Math.abs(it - config.justifiedRowHeight) } ?: config.justifiedRowHeight
+        RadioGroupDialog(this, items, current) {
+            val newHeight = it as Int
+            if (newHeight != config.justifiedRowHeight) {
+                config.justifiedRowHeight = newHeight
+                updateJustifiedLayout()
+            }
+        }
+    }
+
+    private fun changeJustifiedRowHeight(factor: Float) {
+        val newHeight = (config.justifiedRowHeight * factor).roundToInt()
+            .coerceIn(MIN_JUSTIFIED_ROW_HEIGHT_DP, MAX_JUSTIFIED_ROW_HEIGHT_DP)
+        if (newHeight != config.justifiedRowHeight) {
+            config.justifiedRowHeight = newHeight
+            updateJustifiedLayout()
+        }
+    }
+
+    /**
+     * Recalculates the justified rows from the media currently shown. Missing media sizes are loaded in the background
+     * and the layout is refreshed while they arrive.
+     */
+    private fun updateJustifiedLayout(loadMissingDimensions: Boolean = false) {
+        val adapter = getMediaAdapter() ?: return
+        if (!isJustifiedLayout()) {
+            mDimensionsLoader.cancel()
+            adapter.setJustifiedLayout(null)
+            return
+        }
+
+        val items = adapter.media
+        if (loadMissingDimensions) {
+            val mediaToLoad = items.filterIsInstance<Medium>()
+            mDimensionsLoader.load(mediaToLoad) { _ ->
+                runOnUiThread {
+                    if (!isDestroyed && getMediaAdapter() === adapter) {
+                        updateJustifiedLayout()
+                    }
+                }
+            }
+        }
+
+        if (mJustifiedWidth <= 0) {
+            return
+        }
+
+        val ratios = DoubleArray(items.size) { index ->
+            val medium = items[index] as? Medium
+            when {
+                medium == null -> 1.0
+                else -> mDimensionsLoader.getRatio(medium) ?: if (medium.isVideo()) 16.0 / 9 else 4.0 / 3
+            }
+        }
+        val isFullSpan = BooleanArray(items.size) { items[it] !is Medium }
+        val spacing = config.thumbnailSpacing
+        val horizontalSpacing = if (spacing <= 1) spacing * 2 else spacing / 2 * 2
+        val targetHeight = (config.justifiedRowHeight * resources.displayMetrics.density).roundToInt()
+        adapter.setJustifiedLayout(
+            JustifiedRowsCalculator.calculate(ratios, isFullSpan, mJustifiedWidth, targetHeight, horizontalSpacing),
+            mJustifiedWidth,
+            horizontalSpacing
+        )
     }
 
     private fun isSetWallpaperIntent() = intent.getBooleanExtra(SET_WALLPAPER_INTENT, false)
@@ -1124,10 +1263,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         if (binding.mediaGrid.itemDecorationCount > 0) {
-            val currentGridDecoration =
-                binding.mediaGrid.getItemDecorationAt(0) as GridSpacingItemDecoration
-            currentGridDecoration.items = media
+            (binding.mediaGrid.getItemDecorationAt(0) as? GridSpacingItemDecoration)?.items = media
         }
+
+        updateJustifiedLayout()
     }
 
     private fun setAsDefaultFolder() {

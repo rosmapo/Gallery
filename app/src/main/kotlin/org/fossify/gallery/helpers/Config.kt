@@ -579,6 +579,14 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt(THUMBNAIL_SPACING, 1)
         set(thumbnailSpacing) = prefs.edit().putInt(THUMBNAIL_SPACING, thumbnailSpacing).apply()
 
+    var justifiedLayout: Boolean
+        get() = prefs.getBoolean(JUSTIFIED_LAYOUT, false)
+        set(justifiedLayout) = prefs.edit().putBoolean(JUSTIFIED_LAYOUT, justifiedLayout).apply()
+
+    var justifiedRowHeight: Int
+        get() = prefs.getInt(JUSTIFIED_ROW_HEIGHT, DEFAULT_JUSTIFIED_ROW_HEIGHT_DP)
+        set(justifiedRowHeight) = prefs.edit().putInt(JUSTIFIED_ROW_HEIGHT, justifiedRowHeight).apply()
+
     var fileRoundedCorners: Boolean
         get() = prefs.getBoolean(FILE_ROUNDED_CORNERS, false)
         set(fileRoundedCorners) = prefs.edit().putBoolean(FILE_ROUNDED_CORNERS, fileRoundedCorners).apply()

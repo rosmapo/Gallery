@@ -77,6 +77,7 @@ import org.fossify.commons.helpers.SORT_USE_NUMERIC_VALUE
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.views.MySquareImageView
+import org.fossify.gallery.views.ThumbnailImageView
 import org.fossify.gallery.R
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databases.GalleryDatabase
@@ -603,16 +604,21 @@ fun Context.getFolderNameFromPath(path: String): String {
 fun Context.loadImage(
     type: Int,
     path: String,
-    target: MySquareImageView,
+    target: ImageView,
     horizontalScroll: Boolean,
     animateGifs: Boolean,
     cropThumbnails: Boolean,
     roundCorners: Int,
     signature: ObjectKey,
     skipMemoryCacheAtPaths: ArrayList<String>? = null,
+    overrideSize: Pair<Int, Int>? = null,
     onError: (() -> Unit)? = null
 ) {
-    target.isHorizontalScrolling = horizontalScroll
+    when (target) {
+        is MySquareImageView -> target.isHorizontalScrolling = horizontalScroll
+        is ThumbnailImageView -> target.isHorizontalScrolling = horizontalScroll
+    }
+
     if (type == TYPE_SVGS) {
         loadSVG(
             path = path,
@@ -631,6 +637,7 @@ fun Context.loadImage(
             skipMemoryCacheAtPaths = skipMemoryCacheAtPaths,
             animate = animateGifs,
             tryLoadingWithPicasso = type == TYPE_IMAGES && path.isPng(),
+            overrideSize = overrideSize,
             onError = onError
         )
     }
@@ -672,7 +679,7 @@ fun Context.getPathLocation(path: String): Int {
 @SuppressLint("CheckResult")
 fun Context.loadImageBase(
     path: String,
-    target: MySquareImageView,
+    target: ImageView,
     cropThumbnails: Boolean,
     roundCorners: Int,
     signature: ObjectKey,
@@ -680,6 +687,7 @@ fun Context.loadImageBase(
     animate: Boolean = false,
     tryLoadingWithPicasso: Boolean = false,
     crossFadeDuration: Int = THUMBNAIL_FADE_DURATION_MS,
+    overrideSize: Pair<Int, Int>? = null,
     onError: (() -> Unit)? = null
 ) {
     val options = RequestOptions()
@@ -688,6 +696,11 @@ fun Context.loadImageBase(
         .priority(Priority.LOW)
         .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
         .format(DecodeFormat.PREFER_ARGB_8888)
+
+    // the target view may still have the size of its previous item when it is rebound
+    if (overrideSize != null) {
+        options.override(overrideSize.first, overrideSize.second)
+    }
 
     if (cropThumbnails) {
         options.optionalTransform(CenterCrop())
@@ -762,7 +775,7 @@ fun Context.loadImageBase(
 
 fun Context.loadSVG(
     path: String,
-    target: MySquareImageView,
+    target: ImageView,
     cropThumbnails: Boolean,
     roundCorners: Int,
     signature: ObjectKey,
@@ -798,7 +811,7 @@ fun Context.loadSVG(
 // intended mostly for Android 11 issues, that fail loading PNG files bigger than 10 MB
 fun Context.tryLoadingWithPicasso(
     path: String,
-    view: MySquareImageView,
+    view: ImageView,
     cropThumbnails: Boolean,
     roundCorners: Int,
     signature: ObjectKey
